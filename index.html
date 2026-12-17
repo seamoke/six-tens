@@ -121,6 +121,15 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
 .bar i { display: block; height: 100%; width: 0; background: var(--sun); }
 .stats .n { text-align: right; font-variant-numeric: tabular-nums; }
 .foot { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+.sync { margin-top: 20px; border-top: 1px solid var(--track); font-size: 14px; }
+.sync summary { padding: 14px 0; font-size: 15px; font-weight: 700; cursor: pointer; }
+.sync summary .bad, #syncMsg { color: var(--alert); }
+.sync p { margin: 0 0 12px; }
+.sync a { color: inherit; }
+.sync label { display: block; font-weight: 500; margin-bottom: 4px; }
+.sync input { display: block; width: 100%; font: 400 16px/1.4 var(--body); color: var(--ink); background: var(--bg); border: 1.5px solid var(--muted); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+.pill.solid { background: var(--ink); color: var(--bg); }
+.pill:disabled { opacity: .5; }
 .backup { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
@@ -160,10 +169,30 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
         <button class="pill" id="importBtn" type="button">导入备份</button>
         <input type="file" id="importFile" accept=".json,application/json" aria-label="选择备份文件" hidden>
       </div>
-      <p class="foot" id="backupMsg" role="status">记录只存在这台设备的浏览器里，建议每月导出一次。</p>
+      <p class="foot" id="backupMsg" role="status">记录只存在这台设备的浏览器里，建议开启云端同步，或每月导出一次。</p>
+      <details class="sync" id="sync">
+        <summary>云端同步：<span id="syncState">未开启</span></summary>
+        <form id="syncForm">
+          <p>记录会自动存到你自己的 GitHub 私有仓库，换手机后填一次就能恢复。</p>
+          <label for="syncRepo">私有仓库</label>
+          <input id="syncRepo" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="用户名/six-tens-data">
+          <label for="syncToken">令牌（<a id="tokenLink" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">去 GitHub 生成</a>）</label>
+          <input id="syncToken" type="password" autocomplete="off" placeholder="github_pat_…">
+          <button class="pill solid" id="syncOn" type="submit">开启同步</button>
+        </form>
+        <div id="syncLive" hidden>
+          <p>正在同步到 <b id="syncName"></b>。每次打卡后自动上传。</p>
+          <div class="backup">
+            <button class="pill" id="syncNow" type="button">立即同步</button>
+            <button class="pill" id="syncOff" type="button">停用</button>
+          </div>
+        </div>
+        <p id="syncMsg" role="status"></p>
+      </details>
     </section>
   </main>
 </div>
+<script src="sync.js"></script>
 <script>
 (function () {
   "use strict";
@@ -187,7 +216,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
 
   // ---- 状态 ----
   var server = {}, pending = {};
-  var ready = false;
+  var ready = false, cloud = null;
   var today = key(new Date()), selected = today, month = today.slice(0, 7);
   var timer = null, audio = null, wasFull = false;
 
@@ -354,6 +383,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     all[k] = Object.assign({}, all[k], ch);
     localStorage.setItem(SKEY, JSON.stringify(all));
     server = all;
+    if (cloud) cloud.touch(k, Object.keys(ch));
   }
   function flush(k) {
     try { put(k, pending[k]); delete pending[k]; }
@@ -424,6 +454,37 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
 
+  // ---- 云端同步 ----
+  function syncStatus(s, msg) {
+    var t = new Date(), on = cloud ? !!cloud.repo() : s !== "off";
+    $("syncState").textContent = { off: "未开启", busy: "正在同步…", ok: "已同步 " + t.getHours() + ":" + String(t.getMinutes()).padStart(2, "0"), offline: "等待网络", error: "出错了" }[s];
+    $("syncState").classList.toggle("bad", s === "error");
+    $("syncForm").hidden = on; $("syncLive").hidden = !on;
+    if (s !== "busy") $("syncMsg").textContent = msg || "";
+    if (s === "error") say("云端同步出错，记录仍在手机里。详情见页面底部。", true);
+    if (cloud && on) $("syncName").textContent = cloud.repo();
+  }
+  if (ready && window.createSync) {
+    cloud = createSync({
+      ids: TASKS.map(function (t) { return t.id; }), load: load, status: syncStatus, changed: reload,
+      save: function (all) { localStorage.setItem(SKEY, JSON.stringify(all)); }
+    });
+    if (cloud.repo()) $("syncName").textContent = cloud.repo();
+    var owner = /^([\w-]+)\.github\.io$/.exec(location.hostname);
+    if (owner) {
+      $("syncRepo").value = owner[1] + "/six-tens-data";
+      $("tokenLink").href += "?name=six-tens&description=" + encodeURIComponent("每日打卡同步") + "&target_name=" + owner[1] + "&contents=write";
+    }
+    $("syncForm").addEventListener("submit", async function (e) {
+      e.preventDefault(); $("syncOn").disabled = true; $("syncMsg").textContent = "";
+      try { await cloud.connect($("syncRepo").value.trim(), $("syncToken").value.trim()); $("syncToken").value = ""; }
+      catch (x) { $("syncMsg").textContent = x.message; }
+      $("syncOn").disabled = false;
+    });
+    $("syncNow").addEventListener("click", function () { cloud.sync(); });
+    $("syncOff").addEventListener("click", function () { cloud.disconnect(); $("syncMsg").textContent = "已停用。手机和云端的记录都还在。"; });
+  } else $("sync").hidden = true;
+
   // ---- 备份 ----
   function note(m) { $("backupMsg").textContent = m; }
   $("exportBtn").addEventListener("click", async function () {
@@ -447,14 +508,15 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     try {
       var v = JSON.parse(await f.text());
       if (!v || v.app !== "six-tens" || !v.days) throw new Error("format");
-      var all = load(), n = 0;
+      var all = load(), n = 0, added = {};
       Object.keys(v.days).forEach(function (k) {
         if (!DAY.test(k)) return;
         var day = Object.assign({}, all[k]);
-        TASKS.forEach(function (t) { if (v.days[k] && v.days[k][t.id] === true) day[t.id] = true; });
+        TASKS.forEach(function (t) { if (v.days[k] && v.days[k][t.id] === true && day[t.id] !== true) { day[t.id] = true; (added[k] = added[k] || []).push(t.id); } });
         all[k] = day; n++;
       });
       localStorage.setItem(SKEY, JSON.stringify(all)); reload();
+      Object.keys(added).forEach(function (k) { if (cloud) cloud.touch(k, added[k]); });
       note("已导入 " + n + " 天的记录，原有的打卡都保留。");
     } catch (e) { note("导入失败，请选择从这里导出的备份文件。"); }
   });
