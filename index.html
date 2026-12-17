@@ -169,7 +169,8 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
         <button class="pill" id="importBtn" type="button">导入备份</button>
         <input type="file" id="importFile" accept=".json,application/json" aria-label="选择备份文件" hidden>
       </div>
-      <p class="foot" id="backupMsg" role="status">记录只存在这台设备的浏览器里，建议开启云端同步，或每月导出一次。</p>
+      <p class="foot" id="localOnly">记录只存在这台设备的浏览器里，建议开启云端同步，或每月导出一次。</p>
+      <p class="foot" id="backupMsg" role="status"></p>
       <details class="sync" id="sync">
         <summary>云端同步：<span id="syncState">未开启</span></summary>
         <form id="syncForm">
@@ -459,7 +460,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     var t = new Date(), on = cloud ? !!cloud.repo() : s !== "off";
     $("syncState").textContent = { off: "未开启", busy: "正在同步…", ok: "已同步 " + t.getHours() + ":" + String(t.getMinutes()).padStart(2, "0"), offline: "等待网络", error: "出错了" }[s];
     $("syncState").classList.toggle("bad", s === "error");
-    $("syncForm").hidden = on; $("syncLive").hidden = !on;
+    $("localOnly").hidden = on; $("syncForm").hidden = on; $("syncLive").hidden = !on;
     if (s !== "busy") $("syncMsg").textContent = msg || "";
     if (s === "error") say("云端同步出错，记录仍在手机里。详情见页面底部。", true);
     if (cloud && on) $("syncName").textContent = cloud.repo();
