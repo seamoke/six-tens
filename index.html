@@ -121,6 +121,23 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
 .bar i { display: block; height: 100%; width: 0; background: var(--sun); }
 .stats .n { text-align: right; font-variant-numeric: tabular-nums; }
 .foot { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+.work { margin-top: 36px; }
+.workhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 10px; }
+.workhead h3 { flex: none; }
+.tag { font-size: 13px; font-weight: 500; color: var(--muted); border: 1.5px solid var(--muted); border-radius: 99px; padding: 0 10px; }
+.worksum { margin-left: auto; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.workbar { display: flex; gap: 3px; height: 12px; margin-bottom: 12px; }
+.workbar span { min-width: 0; border-radius: 6px; background: var(--track); overflow: hidden; }
+.workbar i { display: block; height: 100%; width: 0; background: var(--sun); }
+.work.rest .workbar span { background: none; box-shadow: inset 0 0 0 1.5px var(--track); }
+.cell line { stroke: var(--track); stroke-width: 3.5; stroke-linecap: round; }
+.cell line.on { stroke: var(--sun); }
+.cell line.none { stroke: none; }
+.sub { margin: 22px 0 10px; font-size: 15px; font-weight: 900; }
+.sub span { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.stats + .sub + .stats { margin-top: 0; }
+.center.running.long .big { font-size: 38px; }
+@media (max-width: 499px) { .center.running.long .big { font-size: 32px; } }
 .sync { margin-top: 20px; border-top: 1px solid var(--track); font-size: 14px; }
 .sync summary { padding: 14px 0; font-size: 15px; font-weight: 700; cursor: pointer; }
 .sync summary .bad, #syncMsg { color: var(--alert); }
@@ -153,6 +170,15 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
       </div>
       <p class="status" id="status" role="status">正在读取记录…</p>
       <ul class="tasks" id="tasks"></ul>
+      <div class="work" id="work">
+        <div class="workhead">
+          <h3>工作日必做</h3>
+          <span class="tag" id="workTag" hidden>休息日，可不做</span>
+          <span class="worksum" id="workSum"></span>
+        </div>
+        <div class="workbar" id="workBar" aria-hidden="true"></div>
+        <ul class="tasks" id="workTasks"></ul>
+      </div>
     </section>
     <section class="history" aria-labelledby="monthTitle">
       <div class="monthhead">
@@ -163,6 +189,8 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
       <div class="week" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
       <div class="grid" id="grid"></div>
       <dl class="stats" id="stats"></dl>
+      <h4 class="sub">工作日必做<span>只算周一到周五</span></h4>
+      <dl class="stats" id="workStats"></dl>
       <p class="foot">点月历里的某一天，可以查看或补记。</p>
       <div class="backup">
         <button class="pill" id="exportBtn" type="button">导出备份</button>
@@ -198,14 +226,21 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
 (function () {
   "use strict";
   var TASKS = [
-    { id: "bed", short: "离床", name: "起床后离床 10 分钟", note: "之后可以再睡" },
-    { id: "listen", short: "听力", name: "听力 10 分钟" },
-    { id: "speak", short: "口语", name: "口语 10 分钟" },
-    { id: "diary", short: "日记", name: "写日记 10 分钟" },
-    { id: "sit", short: "静坐", name: "静坐 10 分钟" },
-    { id: "move", short: "锻炼", name: "锻炼 10 分钟" }
+    { id: "bed", min: 10, dur: "10 分钟", short: "离床", name: "起床后离床 10 分钟", note: "之后可以再睡" },
+    { id: "listen", min: 10, dur: "10 分钟", short: "听力", name: "听力 10 分钟" },
+    { id: "speak", min: 10, dur: "10 分钟", short: "口语", name: "口语 10 分钟" },
+    { id: "diary", min: 10, dur: "10 分钟", short: "日记", name: "写日记 10 分钟" },
+    { id: "sit", min: 10, dur: "10 分钟", short: "静坐", name: "静坐 10 分钟" },
+    { id: "move", min: 10, dur: "10 分钟", short: "锻炼", name: "锻炼 10 分钟" }
   ];
-  var TEN = 10 * 60 * 1000, TKEY = "six-tens-timer";
+  // 工作日必做：周一到周五要做，周末可不做。和上面六件存在同一份每日记录里
+  var WORK = [
+    { id: "tech", work: true, min: 150, dur: "2.5 小时", short: "技术", name: "学习技术 2.5 小时" },
+    { id: "english", work: true, min: 40, dur: "40 分钟", short: "英语", name: "英语 40 分钟" },
+    { id: "read", work: true, min: 20, dur: "20 分钟", short: "阅读", name: "阅读 20 分钟" }
+  ];
+  var ALL = TASKS.concat(WORK), WORK_MIN = WORK.reduce(function (s, t) { return s + t.min; }, 0);
+  var TKEY = "six-tens-timer", DAY = /^\d{4}-\d\d-\d\d$/;
   var WD = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
   var NS = "http://www.w3.org/2000/svg";
   var $ = function (id) { return document.getElementById(id); };
@@ -226,9 +261,20 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     return !!(server[k] && server[k][id] === true);
   }
   function count(k) { return TASKS.filter(function (t) { return done(k, t.id); }).length; }
-  function streak(id) {
-    var k = done(today, id) ? today : shift(today, -1), n = 0;
-    while (done(k, id)) { n++; k = shift(k, -1); }
+  function workCount(k) { return WORK.filter(function (t) { return done(k, t.id); }).length; }
+  function isRest(k) { var d = parse(k).getDay(); return d === 0 || d === 6; }
+  // 第一次记录工作日事项的那天；还没有记录时算今天。这天之前不算欠账
+  function workStart() {
+    var ks = Object.keys(server).concat(Object.keys(pending)).filter(function (k) { return DAY.test(k) && workCount(k) > 0; }).sort();
+    return ks.length && ks[0] < today ? ks[0] : today;
+  }
+  // 连续天数。工作日事项在周末没做不算中断
+  function streak(t) {
+    var k = done(today, t.id) ? today : shift(today, -1), n = 0;
+    for (var i = 0; i < 5000; i++, k = shift(k, -1)) {
+      if (done(k, t.id)) n++;
+      else if (!(t.work && isRest(k))) break;
+    }
     return n;
   }
 
@@ -261,8 +307,14 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     svg("text", { "class": "tick", x: m[0], y: m[1] }, $("dialSvg")).textContent = (i + 1) * 10;
     g.addEventListener("click", function () { toggle(t.id); });
     t.seg = g;
-
-    var li = el("li", "", $("tasks"));
+  });
+  // 工作日进度条：三段的宽度按时长分配
+  WORK.forEach(function (t) {
+    var seg = el("span", "", $("workBar")); seg.style.flex = t.min + " 0 0";
+    t.prog = el("i", "", seg);
+  });
+  ALL.forEach(function (t) {
+    var li = el("li", "", $(t.work ? "workTasks" : "tasks"));
     t.btn = el("button", "toggle", li); t.btn.type = "button"; t.btn.id = "task-" + t.id;
     var box = el("span", "box", t.btn);
     var s = svg("svg", { viewBox: "0 0 18 18", "aria-hidden": "true" }, box);
@@ -272,10 +324,10 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     t.noteEl = el("span", "note", words);
     t.btn.addEventListener("click", function () { toggle(t.id); });
     t.timerBtn = el("button", "timer", li, "计时"); t.timerBtn.type = "button"; t.timerBtn.id = "timer-" + t.id;
-    t.timerBtn.setAttribute("aria-label", t.short + "，开始 10 分钟倒计时");
+    t.timerBtn.setAttribute("aria-label", t.short + "，开始 " + t.dur + "倒计时");
     t.timerBtn.addEventListener("click", function () { startTimer(t.id); });
 
-    var row = el("div", "", $("stats"));
+    var row = el("div", "", $(t.work ? "workStats" : "stats"));
     el("dt", "", row, t.short);
     t.bar = el("i", "", el("div", "bar", el("dd", "", row)));
     t.num = el("dd", "n", row);
@@ -284,8 +336,9 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
   var cells = [];
   for (var c = 0; c < 42; c++) (function () {
     var b = el("button", "cell", $("grid")); b.type = "button"; b.id = "cell-" + c;
-    var s = svg("svg", { viewBox: "0 0 36 36", "aria-hidden": "true" }, b);
-    var o = { b: b, k: null, arcs: TASKS.map(function (t, i) { return svg("path", { d: arc(18, 13, i * 60 + 6, i * 60 + 54) }, s); }), n: el("span", "", b) };
+    var s = svg("svg", { viewBox: "0 0 36 44", "aria-hidden": "true" }, b);
+    var o = { b: b, k: null, arcs: TASKS.map(function (t, i) { return svg("path", { d: arc(18, 13, i * 60 + 6, i * 60 + 54) }, s); }),
+      marks: WORK.map(function (t, j) { return svg("line", { x1: 7 + j * 9, x2: 11 + j * 9, y1: 40, y2: 40 }, s); }), n: el("span", "", b) };
     b.addEventListener("click", function () {
       selected = o.k; wasFull = count(selected) === 6; render();
       $("dayTitle").scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -295,21 +348,29 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
 
   // ---- 刷新 ----
   function label(k) { var d = parse(k); return (d.getMonth() + 1) + "月" + d.getDate() + "日 " + WD[d.getDay()]; }
+  function fill(t, f) {
+    if (t.arc) t.arc.setAttribute("stroke-dasharray", (f * 100).toFixed(2) + " 200");
+    else t.prog.style.width = (f * 100).toFixed(2) + "%";
+  }
   function render() {
-    var n = count(selected), isToday = selected === today;
+    var n = count(selected), isToday = selected === today, mins = 0;
     $("dayTitle").textContent = (isToday ? "今天，" : "") + label(selected);
     $("backToday").hidden = isToday && month === today.slice(0, 7);
-    TASKS.forEach(function (t) {
-      var on = done(selected, t.id), run = timer && timer.task === t.id && timer.date === selected, s = streak(t.id);
+    ALL.forEach(function (t) {
+      var on = done(selected, t.id), run = timer && timer.task === t.id && timer.date === selected, s = streak(t);
       t.btn.setAttribute("aria-pressed", on);
       t.btn.disabled = !ready;
-      t.seg.classList.toggle("on", on);
-      if (!run) t.arc.setAttribute("stroke-dasharray", on ? "100 200" : "0 200");
+      if (t.seg) t.seg.classList.toggle("on", on);
+      if (!run) fill(t, on ? 1 : 0);
+      if (t.work && on) mins += t.min;
       var bits = []; if (t.note) bits.push(t.note); if (isToday && s > 0) bits.push("连续 " + s + " 天");
       t.noteEl.textContent = bits.join("，"); t.noteEl.hidden = !bits.length;
       t.timerBtn.hidden = !isToday || on;
       t.timerBtn.disabled = !ready || !!timer;
     });
+    $("work").classList.toggle("rest", isRest(selected));
+    $("workTag").hidden = !isRest(selected);
+    $("workSum").textContent = mins + " / " + WORK_MIN + " 分钟";
     $("dial").classList.toggle("full", n === 6 && !wasFull);
     wasFull = n === 6;
     renderCenter(n); renderMonth();
@@ -319,12 +380,15 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     $("center").classList.toggle("running", running);
     $("stop").hidden = !running;
     if (running) {
-      var left = Math.max(0, timer.end - Date.now()), sec = Math.ceil(left / 1000), t = byId(timer.task);
-      var clock = String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
+      var t = byId(timer.task), left = Math.max(0, timer.end - Date.now()), sec = Math.ceil(left / 1000);
+      var clock = String(Math.floor(sec / 60) % 60).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
+      if (sec >= 3600) clock = Math.floor(sec / 3600) + ":" + clock;
+      $("center").classList.toggle("long", sec >= 3600);
       $("big").textContent = clock; $("small").textContent = t.short;
       document.title = clock + " " + t.short;
-      if (timer.date === selected && !done(selected, t.id)) t.arc.setAttribute("stroke-dasharray", ((1 - left / TEN) * 100).toFixed(2) + " 200");
+      if (timer.date === selected && !done(selected, t.id)) fill(t, 1 - left / (t.min * 60000));
     } else {
+      $("center").classList.remove("long");
       $("big").textContent = n * 10;
       $("small").textContent = n === 6 ? "一小时，全部完成" : "共 60 分钟";
       document.title = "每日六个十分钟";
@@ -335,6 +399,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     var lead = (new Date(y, m, 1).getDay() + 6) % 7, total = new Date(y, m + 1, 0).getDate();
     $("monthTitle").textContent = y + "年" + (m + 1) + "月";
     $("next").disabled = month >= today.slice(0, 7);
+    var ws = workStart();
     cells.forEach(function (o, i) {
       var day = i - lead + 1, ok = day >= 1 && day <= total;
       o.b.hidden = i >= Math.ceil((lead + total) / 7) * 7;
@@ -346,7 +411,8 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
       o.n.textContent = day;
       o.b.setAttribute("aria-pressed", k === selected);
       if (k === today) o.b.setAttribute("aria-current", "date"); else o.b.removeAttribute("aria-current");
-      o.b.setAttribute("aria-label", label(k) + "，完成 " + count(k) + " 件");
+      o.b.setAttribute("aria-label", label(k) + "，十分钟完成 " + count(k) + " 件，工作日必做完成 " + workCount(k) + " 件");
+      WORK.forEach(function (t, j) { o.marks[j].setAttribute("class", done(k, t.id) ? "on" : isRest(k) || k < ws ? "none" : ""); });
       TASKS.forEach(function (t, j) { o.arcs[j].setAttribute("class", done(k, t.id) ? "on" : ""); });
     });
     // 分母：本月里从第一次有记录那天到今天（或月底）的天数
@@ -363,8 +429,20 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
       t.bar.style.width = span ? (v / span * 100) + "%" : "0";
       t.num.textContent = v + "/" + span + " 天";
     });
+    // 工作日事项：只数周一到周五，从第一次记录那天算起
+    var wspan = 0, wtally = {};
+    for (k = ws > first ? ws : first; k <= last; k = shift(k, 1)) {
+      if (isRest(k)) continue;
+      wspan++;
+      WORK.forEach(function (t) { if (done(k, t.id)) wtally[t.id] = (wtally[t.id] || 0) + 1; });
+    }
+    WORK.forEach(function (t) {
+      var v = wtally[t.id] || 0;
+      t.bar.style.width = wspan ? (v / wspan * 100) + "%" : "0";
+      t.num.textContent = v + "/" + wspan + " 天";
+    });
   }
-  function byId(id) { return TASKS.filter(function (t) { return t.id === id; })[0]; }
+  function byId(id) { return ALL.filter(function (t) { return t.id === id; })[0]; }
   function say(msg, bad) { $("status").textContent = msg; $("status").classList.toggle("bad", !!bad); }
 
   // ---- 保存：每天一条记录，只写改动的那一项 ----
@@ -373,7 +451,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     (pending[k] = pending[k] || {})[id] = v;
     say(""); render(); flush(k);
   }
-  var SKEY = "six-tens-days", DAY = /^\d{4}-\d\d-\d\d$/;
+  var SKEY = "six-tens-days";
   function load() {
     var raw = localStorage.getItem(SKEY), v = raw ? JSON.parse(raw) : {};
     if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("bad data");
@@ -397,7 +475,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
   function startTimer(id) {
     if (timer || !ready) return;
     try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}
-    timer = { task: id, date: today, end: Date.now() + TEN };
+    timer = { task: id, date: today, end: Date.now() + byId(id).min * 60000 };
     store(timer); say("到点会自动打卡。"); render();
     $("stop").focus({ preventScroll: true });
     $("dial").scrollIntoView({ block: "nearest" });
@@ -429,7 +507,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
       if (!ready) return;
       var t = timer; timer = null; store(null); chime();
       mark(t.date, t.task, true);
-      say(byId(t.task).short + " 10 分钟到了，已打卡。");
+      say(byId(t.task).short + " " + byId(t.task).dur + "到了，已打卡。");
     } else renderCenter(count(selected));
   }
   setInterval(tick, 500);
@@ -443,7 +521,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
   // ---- 启动 ----
   try {
     var saved = JSON.parse(localStorage.getItem(TKEY));
-    if (saved && byId(saved.task) && /^\d{4}-\d\d-\d\d$/.test(saved.date) && saved.end > 0 && saved.end <= Date.now() + TEN) timer = saved;
+    if (saved && byId(saved.task) && /^\d{4}-\d\d-\d\d$/.test(saved.date) && saved.end > 0 && saved.end <= Date.now() + byId(saved.task).min * 60000) timer = saved;
   } catch (e) {}
   render();
 
@@ -467,7 +545,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
   }
   if (ready && window.createSync) {
     cloud = createSync({
-      ids: TASKS.map(function (t) { return t.id; }), load: load, status: syncStatus, changed: reload,
+      ids: ALL.map(function (t) { return t.id; }), load: load, status: syncStatus, changed: reload,
       save: function (all) { localStorage.setItem(SKEY, JSON.stringify(all)); }
     });
     if (cloud.repo()) $("syncName").textContent = cloud.repo();
@@ -513,7 +591,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
       Object.keys(v.days).forEach(function (k) {
         if (!DAY.test(k)) return;
         var day = Object.assign({}, all[k]);
-        TASKS.forEach(function (t) { if (v.days[k] && v.days[k][t.id] === true && day[t.id] !== true) { day[t.id] = true; (added[k] = added[k] || []).push(t.id); } });
+        ALL.forEach(function (t) { if (v.days[k] && v.days[k][t.id] === true && day[t.id] !== true) { day[t.id] = true; (added[k] = added[k] || []).push(t.id); } });
         all[k] = day; n++;
       });
       localStorage.setItem(SKEY, JSON.stringify(all)); reload();
