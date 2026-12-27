@@ -133,6 +133,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
 .cell line { stroke: var(--track); stroke-width: 3.5; stroke-linecap: round; }
 .cell line.on { stroke: var(--sun); }
 .cell line.none { stroke: none; }
+.restbtn { margin-top: 14px; font-size: 14px; }
 .sub { margin: 22px 0 10px; font-size: 15px; font-weight: 900; }
 .sub span { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--muted); }
 .stats + .sub + .stats { margin-top: 0; }
@@ -178,6 +179,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
         </div>
         <div class="workbar" id="workBar" aria-hidden="true"></div>
         <ul class="tasks" id="workTasks"></ul>
+        <button class="pill restbtn" id="restBtn" type="button" hidden></button>
       </div>
     </section>
     <section class="history" aria-labelledby="monthTitle">
@@ -239,7 +241,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     { id: "english", work: true, min: 40, dur: "40 分钟", short: "英语", name: "英语 40 分钟" },
     { id: "read", work: true, min: 20, dur: "20 分钟", short: "阅读", name: "阅读 20 分钟" }
   ];
-  var ALL = TASKS.concat(WORK), WORK_MIN = WORK.reduce(function (s, t) { return s + t.min; }, 0);
+  var ALL = TASKS.concat(WORK), IDS = TASKS.concat(WORK).map(function (t) { return t.id; }).concat("off"), WORK_MIN = WORK.reduce(function (s, t) { return s + t.min; }, 0);
   var TKEY = "six-tens-timer", DAY = /^\d{4}-\d\d-\d\d$/;
   var WD = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
   var NS = "http://www.w3.org/2000/svg";
@@ -262,7 +264,9 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
   }
   function count(k) { return TASKS.filter(function (t) { return done(k, t.id); }).length; }
   function workCount(k) { return WORK.filter(function (t) { return done(k, t.id); }).length; }
-  function isRest(k) { var d = parse(k).getDay(); return d === 0 || d === 6; }
+  function isWeekend(k) { var d = parse(k).getDay(); return d === 0 || d === 6; }
+  // 休息日：周末，或者手动标成休息的工作日（记在当天的 off 里）
+  function isRest(k) { return isWeekend(k) || done(k, "off"); }
   // 第一次记录工作日事项的那天；还没有记录时算今天。这天之前不算欠账
   function workStart() {
     var ks = Object.keys(server).concat(Object.keys(pending)).filter(function (k) { return DAY.test(k) && workCount(k) > 0; }).sort();
@@ -370,6 +374,9 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
     });
     $("work").classList.toggle("rest", isRest(selected));
     $("workTag").hidden = !isRest(selected);
+    $("restBtn").hidden = isWeekend(selected);
+    $("restBtn").disabled = !ready;
+    $("restBtn").textContent = done(selected, "off") ? "改回工作日" : (isToday ? "今天" : "这天") + "按休息日算";
     $("workSum").textContent = mins + " / " + WORK_MIN + " 分钟";
     $("dial").classList.toggle("full", n === 6 && !wasFull);
     wasFull = n === 6;
@@ -513,6 +520,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
   setInterval(tick, 500);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) tick(); });
 
+  $("restBtn").addEventListener("click", function () { if (ready && !isWeekend(selected)) mark(selected, "off", !done(selected, "off")); });
   $("backToday").addEventListener("click", function () { selected = today; month = today.slice(0, 7); wasFull = count(today) === 6; render(); $("dayTitle").scrollIntoView({ block: "nearest" }); });
   function moveMonth(n) { month = key(new Date(+month.slice(0, 4), +month.slice(5) - 1 + n, 1)).slice(0, 7); render(); }
   $("prev").addEventListener("click", function () { moveMonth(-1); });
@@ -545,7 +553,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
   }
   if (ready && window.createSync) {
     cloud = createSync({
-      ids: ALL.map(function (t) { return t.id; }), load: load, status: syncStatus, changed: reload,
+      ids: IDS, load: load, status: syncStatus, changed: reload,
       save: function (all) { localStorage.setItem(SKEY, JSON.stringify(all)); }
     });
     if (cloud.repo()) $("syncName").textContent = cloud.repo();
@@ -591,7 +599,7 @@ h3 { font-size: 18px; font-weight: 900; margin: 0; flex: 1; }
       Object.keys(v.days).forEach(function (k) {
         if (!DAY.test(k)) return;
         var day = Object.assign({}, all[k]);
-        ALL.forEach(function (t) { if (v.days[k] && v.days[k][t.id] === true && day[t.id] !== true) { day[t.id] = true; (added[k] = added[k] || []).push(t.id); } });
+        IDS.forEach(function (id) { if (v.days[k] && v.days[k][id] === true && day[id] !== true) { day[id] = true; (added[k] = added[k] || []).push(id); } });
         all[k] = day; n++;
       });
       localStorage.setItem(SKEY, JSON.stringify(all)); reload();
